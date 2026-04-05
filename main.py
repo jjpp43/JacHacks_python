@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 import os
 import re
+import shutil
+import sys
 
 app = FastAPI()
 
@@ -67,17 +69,23 @@ def run_jac(req: RunRequest):
     with tempfile.NamedTemporaryFile(suffix=".jac", mode="w", delete=False) as f:
         f.write(injected)
         tmp = f.name
+    # Locate the jac binary — pip may install it next to the Python executable
+    jac_bin = shutil.which("jac") or os.path.join(os.path.dirname(sys.executable), "jac")
+    bin_dir = os.path.dirname(sys.executable)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+
     try:
         result = subprocess.run(
-            ["jac", "run", tmp],
+            [jac_bin, "run", tmp],
             capture_output=True,
             text=True,
             timeout=10,
+            env=env,
         )
         return {"output": result.stdout, "error": result.stderr}
     except subprocess.TimeoutExpired:
         return {"output": "", "error": "Execution timed out"}
     except FileNotFoundError:
-        return {"output": "", "error": "jac CLI not found — is jaclang installed?"}
+        return {"output": "", "error": f"jac CLI not found (looked at {jac_bin})"}
     finally:
         os.unlink(tmp)
