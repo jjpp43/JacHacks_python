@@ -63,29 +63,37 @@ def inject_walker_steps(code: str) -> str:
     return "\n".join(out)
 
 
+@app.get("/debug")
+def debug():
+    bin_dir = os.path.dirname(sys.executable)
+    return {
+        "sys.executable": sys.executable,
+        "bin_dir": bin_dir,
+        "bin_dir_contents": os.listdir(bin_dir) if os.path.isdir(bin_dir) else [],
+        "which_jac": shutil.which("jac"),
+        "PATH": os.environ.get("PATH", ""),
+    }
+
+
 @app.post("/run")
 def run_jac(req: RunRequest):
     injected = inject_walker_steps(req.code)
     with tempfile.NamedTemporaryFile(suffix=".jac", mode="w", delete=False) as f:
         f.write(injected)
         tmp = f.name
-    # Locate the jac binary — pip may install it next to the Python executable
-    jac_bin = shutil.which("jac") or os.path.join(os.path.dirname(sys.executable), "jac")
-    bin_dir = os.path.dirname(sys.executable)
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
 
     try:
+        # Use sys.executable -m jaclang to avoid PATH issues entirely
         result = subprocess.run(
-            [jac_bin, "run", tmp],
+            [sys.executable, "-m", "jaclang", "run", tmp],
             capture_output=True,
             text=True,
             timeout=10,
-            env=env,
         )
         return {"output": result.stdout, "error": result.stderr}
     except subprocess.TimeoutExpired:
         return {"output": "", "error": "Execution timed out"}
-    except FileNotFoundError:
-        return {"output": "", "error": f"jac CLI not found (looked at {jac_bin})"}
+    except FileNotFoundError as e:
+        return {"output": "", "error": str(e)}
     finally:
         os.unlink(tmp)
